@@ -133,9 +133,10 @@ Sanity check: haulage alone from Westport to Shah Alam comes out at about RM557 
 | 3 | **AI safety & guardrails** | Pydantic schemas for every tool argument and response, injection and off-topic filters, output redaction, no text-to-SQL. `src/guardrails/` |
 | 4 | **Semantic caching** | Redis-backed (in-memory fallback), with TTL, entity fingerprinting, invalidation on document changes, and no caching of fallback answers. `src/cache/` |
 | 5 | **Resilience** | If the LLM provider fails (retired model, outage, rate limit), the rule-based agent answers with the same tools. Every external dependency (Postgres, Redis, LLM, embedding model) is optional. |
-| 6 | **Testing & CI/CD** | 260+ pytest tests: cost engine, routing, delay model, extraction, scorecard SQL, forecasting, RAG, agents (including a scripted-LLM LangGraph test), API, headless tests of every dashboard page, and pgvector/Redis integration. GitHub Actions runs ruff → pytest (Python 3.10 and 3.12) → **copilot answer-quality eval** → Docker build. |
+| 6 | **Testing & CI/CD** | 280+ pytest tests: cost engine, routing, delay model, extraction, scorecard SQL, forecasting, RAG, agents (including a scripted-LLM LangGraph test), API, headless tests of every dashboard page, and pgvector/Redis integration. GitHub Actions runs ruff → pytest (Python 3.10 and 3.12) → **copilot answer-quality eval** → Docker build. |
 | 7 | **AI evaluation** | `python -m src.evals.run`: golden set in `data/evals/`, tool precision/recall, unsupported-number detection, guardrail block / false-block rates, latency, optional LLM-as-judge when an LLM is configured. See [docs/evals.md](docs/evals.md). |
 | 8 | **Access control** | Role-based pages (admin, manager, ops, sales), bcrypt password hashes, per-username lockout after repeated failures, demo views that can't write shared data. `src/auth/` |
+| 9 | **Database security** | Row Level Security on every table, so Supabase's public API can't read them; the app connects as the table owner and Power BI gets a read-only role and policy. Parameterised queries only. `tests/test_security.py` |
 
 ---
 
@@ -197,7 +198,8 @@ cd supply-chain-ai-copilot
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 
-cp .env.example .env            # optionally add a free GROQ_API_KEY
+# optional: real LLM, database, routing (`.env` is only read by Docker Compose)
+cp .streamlit/secrets.toml.example .streamlit/secrets.toml
 python -m src.forecasting.train --tune      # train the TEU model
 streamlit run app.py                        # http://localhost:8501
 ```
@@ -306,7 +308,7 @@ docker compose up -d postgres redis && make test-all   # + pgvector/Redis integr
   1. Create a free project at [supabase.com](https://supabase.com). Use a password without `@ : / # ?` so it can sit in a URL.
   2. Press **Connect** at the top of the project, choose **Session pooler**, and copy the URI (user `postgres.<project-ref>`, port 5432). Streamlit Community Cloud has no IPv6, and Supabase's direct connection is IPv6-only unless you buy the IPv4 add-on, so use the pooler string.
   3. Replace `[YOUR-PASSWORD]` in it and add it to the app secrets as `DATABASE_URL = "postgresql://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres"`.
-  4. Reboot the app. On first start it enables pgvector and creates and fills the tables `container_volumes`, `haulier_deliveries`, `document_chunks`, `shipping_documents`, `app_users` and the Power BI `bi_` tables. Saved B/Ls and uploaded documents then survive restarts.
+  4. Reboot the app. On first start it enables pgvector and creates and fills the tables `container_volumes`, `haulier_deliveries`, `document_chunks`, `shipping_documents`, `app_users` and the Power BI `bi_` tables, all with Row Level Security on. Saved B/Ls and uploaded documents then survive restarts.
 
   Each store reconnects automatically if the connection drops (`src/db.py`), and prepared statements are off, so the transaction pooler (port 6543) works too.
 
